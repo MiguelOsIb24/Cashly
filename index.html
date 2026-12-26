@@ -11,11 +11,59 @@
     <title>Cashly — Finanzas personales</title>
     <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg" />
 
+    <!--
+      Script síncrono previo al CSS: aplica el tema guardado (o del sistema)
+      antes del primer pintado para evitar el destello de modo claro -> oscuro,
+      y marca hidratación solo cuando ya existen movimientos guardados para
+      no mostrar marcadores temporales ($ 0) antes de que carguen los módulos ES.
+      Las claves deben coincidir con STORAGE_KEYS en js/config/constants.js.
+    -->
+    <script>
+      (function () {
+        try {
+          var savedTheme = window.localStorage.getItem('cashly:theme');
+          var theme =
+            savedTheme === 'light' || savedTheme === 'dark'
+              ? savedTheme
+              : window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light';
+          document.documentElement.dataset.theme = theme;
+        } catch {
+          // Si localStorage o matchMedia están bloqueados, continúa con el tema base.
+        }
+
+        try {
+          var rawTx = window.localStorage.getItem('cashly:transactions');
+          if (rawTx) {
+            var parsedTx = JSON.parse(rawTx);
+            if (Array.isArray(parsedTx) && parsedTx.length > 0) {
+              document.documentElement.dataset.hydrating = 'true';
+            }
+          }
+        } catch {
+          // Si el JSON está dañado, storage.js lo recupera y la app muestra $ 0.
+        }
+      })();
+    </script>
+
     <!-- Orden intencional: tokens -> base -> layout -> componentes -->
     <link rel="stylesheet" href="./css/tokens.css" />
     <link rel="stylesheet" href="./css/base.css" />
     <link rel="stylesheet" href="./css/layout.css" />
     <link rel="stylesheet" href="./css/components.css" />
+
+    <!-- Precarga paralela de módulos ES para acelerar la primera hidratación -->
+    <link rel="modulepreload" href="./js/app.js" />
+    <link rel="modulepreload" href="./js/config/constants.js" />
+    <link rel="modulepreload" href="./js/services/storage.js" />
+    <link rel="modulepreload" href="./js/domain/transactions.js" />
+    <link rel="modulepreload" href="./js/utils/formatters.js" />
+    <link rel="modulepreload" href="./js/ui/dashboard.js" />
+    <link rel="modulepreload" href="./js/ui/history.js" />
+    <link rel="modulepreload" href="./js/ui/form.js" />
+    <link rel="modulepreload" href="./js/ui/filters.js" />
+    <link rel="modulepreload" href="./js/ui/theme.js" />
 
     <!-- type="module" difiere la ejecución automáticamente hasta parsear el HTML -->
     <script type="module" src="./js/app.js"></script>
@@ -156,7 +204,7 @@
           <div class="panel-header">
             <div>
               <h2 id="register-heading" class="panel-title">Registrar movimiento</h2>
-              <p class="panel-subtitle">Añade un ingreso o gasto y los totales se actualizarán al instante.</p>
+              <p id="register-subtitle" class="panel-subtitle">Añade un ingreso o gasto y los totales se actualizarán al instante.</p>
             </div>
           </div>
 
@@ -250,6 +298,9 @@
               ></p>
 
               <div class="form-actions">
+                <button id="tx-cancel-btn" class="btn btn-secondary" type="button" hidden>
+                  Cancelar edición
+                </button>
                 <button id="tx-reset-btn" class="btn btn-secondary" type="button">
                   Limpiar
                 </button>
@@ -257,7 +308,7 @@
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M12 5v14M5 12h14" />
                   </svg>
-                  <span>Guardar movimiento</span>
+                  <span id="tx-submit-label">Guardar movimiento</span>
                 </button>
               </div>
             </div>
@@ -320,6 +371,58 @@
               <p class="panel-subtitle">Tus ingresos y gastos ordenados por fecha reciente</p>
             </div>
             <span id="transactions-count" class="chip">0 movimientos</span>
+          </div>
+
+          <div class="history-controls" role="search" aria-label="Buscar y organizar movimientos">
+            <div class="history-controls-grid">
+              <div class="form-field history-search-field">
+                <label class="form-label" for="history-search">Buscar por concepto</label>
+                <input
+                  id="history-search"
+                  type="search"
+                  class="form-control"
+                  placeholder="Ej. mercado, salario..."
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="history-filter-type">Tipo</label>
+                <select id="history-filter-type" class="form-control">
+                  <option value="all">Todos</option>
+                  <option value="income">Ingresos</option>
+                  <option value="expense">Gastos</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="history-filter-category">Categoría</label>
+                <select id="history-filter-category" class="form-control">
+                  <option value="all">Todas</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="history-sort">Ordenar por</label>
+                <select id="history-sort" class="form-control">
+                  <option value="date-desc">Fecha: más reciente</option>
+                  <option value="date-asc">Fecha: más antigua</option>
+                  <option value="amount-desc">Monto: mayor a menor</option>
+                  <option value="amount-asc">Monto: menor a mayor</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="history-controls-footer">
+              <button
+                id="history-clear-filters-btn"
+                class="btn btn-secondary btn-compact"
+                type="button"
+                disabled
+              >
+                Limpiar filtros
+              </button>
+            </div>
           </div>
 
           <p id="history-status" class="sr-only" role="status" aria-live="polite"></p>

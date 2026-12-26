@@ -19,6 +19,12 @@ const shortDateFormatter = new Intl.DateTimeFormat(CURRENCY_CONFIG.locale, {
   timeZone: 'UTC',
 });
 
+const localDateFormatter = new Intl.DateTimeFormat(CURRENCY_CONFIG.locale, {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+});
+
 /**
  * Formatea un valor numérico en pesos colombianos (COP).
  */
@@ -31,18 +37,39 @@ export function formatCOP(amount) {
  * Formatea una fecha ISO (YYYY-MM-DD) sin desfase de zona horaria.
  * Al usar Date.UTC junto con timeZone: 'UTC', el día nunca se corre
  * aunque el navegador esté en Colombia (UTC-5).
+ * Si recibe un timestamp en milisegundos (número o cadena numérica), también
+ * lo convierte a fecha legible para nunca exponer valores numéricos crudos.
  */
-export function formatDate(isoDate) {
-  if (typeof isoDate !== 'string') return '';
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!match) return isoDate;
+export function formatDate(value) {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (match) {
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const utcDate = new Date(Date.UTC(year, month - 1, day));
+      return shortDateFormatter.format(utcDate);
+    }
 
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const utcDate = new Date(Date.UTC(year, month - 1, day));
+    if (/^\d+$/.test(trimmed)) {
+      const fromTimestamp = new Date(Number(trimmed));
+      if (!Number.isNaN(fromTimestamp.getTime())) {
+        return localDateFormatter.format(fromTimestamp);
+      }
+    }
 
-  return shortDateFormatter.format(utcDate);
+    return '';
+  }
+
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const fromTimestamp = new Date(value);
+    if (!Number.isNaN(fromTimestamp.getTime())) {
+      return localDateFormatter.format(fromTimestamp);
+    }
+  }
+
+  return '';
 }
 
 /**

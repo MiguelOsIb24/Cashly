@@ -51,3 +51,19 @@ export const DATE_LIMITS = Object.freeze({
   minYear: 1900,
   maxYear: 2100,
 });
+
+export const FILTER_ALL = 'all';
+
+export const SORT_OPTIONS = Object.freeze({
+  DATE_DESC: 'date-desc',
+  DATE_ASC: 'date-asc',
+  AMOUNT_DESC: 'amount-desc',
+  AMOUNT_ASC: 'amount-asc',
+});
+
+export const DEFAULT_VIEW_STATE = Object.freeze({
+  search: '',
+  type: FILTER_ALL,
+  category: FILTER_ALL,
+  sortBy: SORT_OPTIONS.DATE_DESC,
+});

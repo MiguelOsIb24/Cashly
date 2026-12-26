@@ -82,6 +82,17 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * Evita pintar marcadores estáticos ($ 0 / estado vacío) cuando ya existen
+ * movimientos guardados y los módulos ES están terminando de hidratar la vista.
+ * visibility: hidden conserva la geometría exacta (sin saltos de layout).
+ */
+html[data-hydrating="true"] [data-kpi],
+html[data-hydrating="true"] #transactions-count,
+html[data-hydrating="true"] #transactions-container {
+  visibility: hidden;
+}
+
 /* Oculta texto visualmente manteniéndolo disponible para lectores de pantalla */
 .sr-only {
   position: absolute;

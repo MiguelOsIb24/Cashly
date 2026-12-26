@@ -6,10 +6,10 @@
  */
 
 import { CATEGORIES, STORAGE_KEYS, TRANSACTION_TYPES } from '../config/constants.js';
+import { isValidISODate } from '../domain/transactions.js';
 
 const VALID_THEMES = new Set(['light', 'dark']);
 const VALID_TYPES = new Set(Object.values(TRANSACTION_TYPES));
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 function readRawItem(key) {
   try {
@@ -41,7 +41,7 @@ function isValidStoredTransaction(item) {
   if (!VALID_TYPES.has(type)) return false;
   if (typeof concept !== 'string' || !concept.trim()) return false;
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return false;
-  if (typeof date !== 'string' || !ISO_DATE_PATTERN.test(date)) return false;
+  if (typeof date !== 'string' || !isValidISODate(date)) return false;
   if (!CATEGORIES[type].includes(category)) return false;
   if (typeof createdAt !== 'number' || !Number.isFinite(createdAt)) return false;
 

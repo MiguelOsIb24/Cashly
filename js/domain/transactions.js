@@ -4,10 +4,25 @@
  * No toca el DOM ni localStorage: solo recibe datos y devuelve resultados.
  */
 
-import { CATEGORIES, DATE_LIMITS, TRANSACTION_TYPES } from '../config/constants.js';
+import {
+  CATEGORIES,
+  DATE_LIMITS,
+  FILTER_ALL,
+  SORT_OPTIONS,
+  TRANSACTION_TYPES,
+} from '../config/constants.js';
 
 const VALID_TYPES = new Set(Object.values(TRANSACTION_TYPES));
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function normalizeSearchText(value) {
+  if (typeof value !== 'string') return '';
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
 
 function generateId() {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
@@ -118,15 +133,83 @@ export function createTransaction(validData) {
 }
 
 /**
- * Devuelve una nueva lista ordenada de la fecha más reciente a la más antigua.
- * En caso de misma fecha, muestra primero el registro creado más recientemente.
+ * Devuelve una copia actualizada del movimiento conservando id y createdAt.
  */
-export function sortTransactions(transactions) {
+export function updateTransaction(existingTx, validData) {
+  return {
+    ...existingTx,
+    type: validData.type,
+    concept: validData.concept,
+    amount: validData.amount,
+    date: validData.date,
+    category: validData.category,
+  };
+}
+
+/**
+ * Devuelve una nueva lista ordenada según el criterio indicado.
+ * Por defecto ordena de la fecha más reciente a la más antigua.
+ */
+export function sortTransactions(transactions, sortBy = SORT_OPTIONS.DATE_DESC) {
   return [...transactions].sort((a, b) => {
-    const dateComparison = b.date.localeCompare(a.date);
-    if (dateComparison !== 0) return dateComparison;
-    return b.createdAt - a.createdAt;
+    switch (sortBy) {
+      case SORT_OPTIONS.DATE_ASC: {
+        const dateComparison = a.date.localeCompare(b.date);
+        return dateComparison !== 0 ? dateComparison : a.createdAt - b.createdAt;
+      }
+      case SORT_OPTIONS.AMOUNT_DESC: {
+        const amountComparison = b.amount - a.amount;
+        if (amountComparison !== 0) return amountComparison;
+        const dateComparison = b.date.localeCompare(a.date);
+        return dateComparison !== 0 ? dateComparison : b.createdAt - a.createdAt;
+      }
+      case SORT_OPTIONS.AMOUNT_ASC: {
+        const amountComparison = a.amount - b.amount;
+        if (amountComparison !== 0) return amountComparison;
+        const dateComparison = b.date.localeCompare(a.date);
+        return dateComparison !== 0 ? dateComparison : b.createdAt - a.createdAt;
+      }
+      case SORT_OPTIONS.DATE_DESC:
+      default: {
+        const dateComparison = b.date.localeCompare(a.date);
+        return dateComparison !== 0 ? dateComparison : b.createdAt - a.createdAt;
+      }
+    }
   });
+}
+
+/**
+ * Filtra movimientos por concepto (sin distinguir mayúsculas ni tildes), tipo y categoría.
+ */
+export function filterTransactions(
+  transactions,
+  { search = '', type = FILTER_ALL, category = FILTER_ALL } = {}
+) {
+  const normalizedQuery = normalizeSearchText(search);
+
+  return transactions.filter((tx) => {
+    if (type !== FILTER_ALL && tx.type !== type) return false;
+    if (category !== FILTER_ALL && tx.category !== category) return false;
+    if (normalizedQuery && !normalizeSearchText(tx.concept).includes(normalizedQuery)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Indica si existe algún criterio de búsqueda o filtro activo.
+ */
+export function hasActiveFilters({ search = '', type = FILTER_ALL, category = FILTER_ALL } = {}) {
+  return Boolean(search.trim()) || type !== FILTER_ALL || category !== FILTER_ALL;
+}
+
+/**
+ * Obtiene la vista derivada del historial aplicando filtros y ordenamiento.
+ */
+export function getVisibleTransactions(transactions, viewState = {}) {
+  const filtered = filterTransactions(transactions, viewState);
+  return sortTransactions(filtered, viewState.sortBy ?? SORT_OPTIONS.DATE_DESC);
 }
 
 /**

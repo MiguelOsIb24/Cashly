@@ -1,20 +1,20 @@
 /**
  * form.js
- * Gestiona el formulario de registro de ingresos y gastos:
+ * Gestiona el formulario de registro y edición de ingresos y gastos:
  * - Categorías dinámicas según el tipo seleccionado.
  * - Validación cliente con mensajes accesibles por campo.
- * - Feedback de confirmación al guardar.
+ * - Modo creación y modo edición (sin modificar datos hasta guardar).
  */
 
 import { CATEGORIES, TRANSACTION_TYPES } from '../config/constants.js';
-import { createTransaction, validateTransaction } from '../domain/transactions.js';
+import { validateTransaction } from '../domain/transactions.js';
 import { getTodayISO } from '../utils/formatters.js';
 
 const FIELD_NAMES = ['type', 'concept', 'amount', 'date', 'category'];
 
-function populateCategories(selectEl, type) {
+function populateCategories(selectEl, type, preferredValue) {
   const categories = CATEGORIES[type] ?? [];
-  const previousValue = selectEl.value;
+  const targetValue = preferredValue !== undefined ? preferredValue : selectEl.value;
 
   selectEl.innerHTML = '';
 
@@ -30,11 +30,7 @@ function populateCategories(selectEl, type) {
     selectEl.appendChild(option);
   }
 
-  if (categories.includes(previousValue)) {
-    selectEl.value = previousValue;
-  } else {
-    selectEl.value = '';
-  }
+  selectEl.value = categories.includes(targetValue) ? targetValue : '';
 }
 
 function setFieldError(fieldEl, errorEl, message) {
@@ -52,12 +48,15 @@ function setFieldError(fieldEl, errorEl, message) {
 }
 
 /**
- * Inicializa el formulario de registro y devuelve utilidades de control.
+ * Inicializa el formulario y devuelve controles para enfocar, editar o cancelar.
  */
-export function initTransactionForm({ onSubmit }) {
+export function initTransactionForm({ onSubmit, onEditModeChange }) {
   const form = document.getElementById('transaction-form');
   if (!form) return null;
 
+  const headingEl = document.getElementById('register-heading');
+  const subtitleEl = document.getElementById('register-subtitle');
+  const submitLabelEl = document.getElementById('tx-submit-label');
   const typeSelect = document.getElementById('tx-type');
   const conceptInput = document.getElementById('tx-concept');
   const amountInput = document.getElementById('tx-amount');
@@ -65,6 +64,7 @@ export function initTransactionForm({ onSubmit }) {
   const categorySelect = document.getElementById('tx-category');
   const statusEl = document.getElementById('tx-form-status');
   const resetBtn = document.getElementById('tx-reset-btn');
+  const cancelBtn = document.getElementById('tx-cancel-btn');
 
   const fields = {
     type: typeSelect,
@@ -77,6 +77,8 @@ export function initTransactionForm({ onSubmit }) {
   const errorEls = Object.fromEntries(
     FIELD_NAMES.map((name) => [name, document.getElementById(`tx-${name}-error`)])
   );
+
+  let editingId = null;
 
   function clearErrors() {
     for (const name of FIELD_NAMES) {
@@ -91,18 +93,71 @@ export function initTransactionForm({ onSubmit }) {
     statusEl.hidden = !message;
   }
 
+  function syncModeUI() {
+    const isEditing = editingId !== null;
+    form.classList.toggle('tx-form--editing', isEditing);
+
+    if (headingEl) {
+      headingEl.textContent = isEditing ? 'Editar movimiento' : 'Registrar movimiento';
+    }
+    if (subtitleEl) {
+      subtitleEl.textContent = isEditing
+        ? 'Modifica los campos y guarda los cambios, o cancela para conservar los datos originales.'
+        : 'Añade un ingreso o gasto y los totales se actualizarán al instante.';
+    }
+    if (submitLabelEl) {
+      submitLabelEl.textContent = isEditing ? 'Guardar cambios' : 'Guardar movimiento';
+    }
+    if (cancelBtn) {
+      cancelBtn.hidden = !isEditing;
+    }
+    if (resetBtn) {
+      resetBtn.hidden = isEditing;
+    }
+  }
+
+  function setEditingId(nextId) {
+    if (editingId === nextId) return;
+    editingId = nextId;
+    syncModeUI();
+    onEditModeChange?.(editingId);
+  }
+
   function resetFormValues(keepType = true) {
     const selectedType = keepType ? typeSelect.value : TRANSACTION_TYPES.EXPENSE;
     form.reset();
     typeSelect.value = CATEGORIES[selectedType] ? selectedType : TRANSACTION_TYPES.EXPENSE;
-    populateCategories(categorySelect, typeSelect.value);
+    populateCategories(categorySelect, typeSelect.value, '');
     dateInput.value = getTodayISO();
     clearErrors();
   }
 
+  function scrollAndFocusConcept() {
+    const section = form.closest('section[id]') ?? form;
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    conceptInput.focus({ preventScroll: true });
+  }
+
+  function cancelEdit({ silent = false, focus = false } = {}) {
+    const wasEditing = editingId !== null;
+    setEditingId(null);
+    resetFormValues(false);
+
+    if (!silent && wasEditing) {
+      showStatus('Edición cancelada. Se conservaron los datos originales.', 'neutral');
+    } else if (silent) {
+      showStatus('');
+    }
+
+    if (focus) {
+      conceptInput.focus();
+    }
+  }
+
   // Estado inicial del formulario
-  populateCategories(categorySelect, typeSelect.value);
+  populateCategories(categorySelect, typeSelect.value, '');
   dateInput.value = getTodayISO();
+  syncModeUI();
 
   typeSelect.addEventListener('change', () => {
     populateCategories(categorySelect, typeSelect.value);
@@ -131,6 +186,12 @@ export function initTransactionForm({ onSubmit }) {
       resetFormValues(false);
       showStatus('');
       conceptInput.focus();
+    });
+  }
+
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', () => {
+      cancelEdit({ silent: false, focus: true });
     });
   }
 
@@ -165,28 +226,66 @@ export function initTransactionForm({ onSubmit }) {
       return;
     }
 
-    const transaction = createTransaction(validation.data);
-    const result = onSubmit(transaction);
+    const activeEditId = editingId;
+    const result = onSubmit({
+      data: validation.data,
+      editingId: activeEditId,
+    });
+
+    if (result?.notFound) {
+      setEditingId(null);
+      resetFormValues(true);
+      showStatus('El movimiento que intentabas editar ya no existe.', 'error');
+      conceptInput.focus();
+      return;
+    }
+
+    const isEditSubmit = activeEditId !== null;
+    if (isEditSubmit) {
+      setEditingId(null);
+    }
 
     if (result?.saved === false) {
       showStatus(
-        'Movimiento agregado, pero el navegador no permitió guardarlo en LocalStorage.',
+        isEditSubmit
+          ? 'Cambios aplicados, pero el navegador no permitió guardarlos en LocalStorage.'
+          : 'Movimiento agregado, pero el navegador no permitió guardarlo en LocalStorage.',
         'error'
       );
     } else {
-      showStatus('Movimiento registrado y guardado correctamente.', 'success');
+      showStatus(
+        isEditSubmit
+          ? 'Cambios guardados correctamente.'
+          : 'Movimiento registrado y guardado correctamente.',
+        'success'
+      );
     }
 
-    resetFormValues(true);
+    resetFormValues(!isEditSubmit);
     conceptInput.focus();
   });
 
   return {
     focus() {
-      const section = form.closest('section[id]') ?? form;
-      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      conceptInput.focus({ preventScroll: true });
+      scrollAndFocusConcept();
     },
+    startEdit(transaction) {
+      if (!transaction) return;
+
+      clearErrors();
+      showStatus('');
+
+      typeSelect.value = transaction.type;
+      populateCategories(categorySelect, transaction.type, transaction.category);
+      conceptInput.value = transaction.concept;
+      amountInput.value = String(transaction.amount);
+      dateInput.value = transaction.date;
+
+      setEditingId(transaction.id);
+      scrollAndFocusConcept();
+    },
+    cancelEdit,
+    getEditingId: () => editingId,
     announce(message, tone = 'success') {
       showStatus(message, tone);
     },
